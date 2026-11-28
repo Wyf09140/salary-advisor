@@ -14,8 +14,8 @@ Order changed for the Nov 30 code freeze: real `predict()` first so the app runs
 | 4 | Model vs baseline on same rows, LCA and postings separately | ✅ done (test fold used once for QuantReg) |
 | 8a | Save model + real `predict()` (stub fallback) | ✅ done |
 | 7 | Stage 2 skill uplift (postings only) -> real `recommend()` | ✅ done |
-| 5 | SBERT title embeddings + XGBoost quantile models | ⏭ next if time; report only, not shipped in the app |
-| 6 | Ablation: with vs without `wage_level` | ⬜ |
+| 5 | SBERT title embeddings + XGBoost quantile models | ✅ done (report only, not shipped in the app) |
+| 6 | Ablation: with vs without `wage_level` | ⏭ next |
 | 9 | Final results table + caveats for the report | ⬜ |
 
 Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schema.py` are untouched.
@@ -58,11 +58,16 @@ Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schem
   (never shift), stored as plain coefficients + column order + embedded OEWS table.
 - `src/models/predict.py`: real `predict()` (title -> SOC via rules + TitleMatcher, location -> metro via
   `location_to_metro`, OEWS lookup with the baseline's fallbacks, QuantReg, sorted quantiles), stub fallback.
+- `src/models/xgb.py`: SBERT (all-MiniLM-L6-v2) title embeddings, cached in `models/cache/`, PCA(32) fitted
+  on train-fold titles, plus the QuantReg features -> one multi-quantile XGBoost model. Tuned by 5-fold
+  GroupKFold by company inside the train fold; test scored once. `python -m src.models.xgb` (~2 min).
 - `src/models/skills.py`: Stage 2. Median quantile regression of log wage on all postings with Stage 1
   controls + seniority (`wage_level`) + every skill passing the support rule (50+ postings with and
   without); company-cluster bootstrap CIs; held-out check. `make train` stores the table in the pkl.
 - `recommend()`: missing skills with a positive estimate, delta = profile P50 x (exp(coef) - 1), largest
   first. May return fewer than top_k if few positive skills are missing.
+- `tests/test_xgb.py`: hand-computed log pinball; multi-quantile XGBoost roughly calibrated on synthetic data;
+  embedding cache only encodes new titles.
 - `tests/test_skills.py`: support rule; recovers a planted +0.20 skill effect and a zero effect.
 - `tests/test_predict.py`: recommend() ordering, exclusions and exact delta; predict() with a hand-made artifact (exact expected numbers), national fallback,
   crossing sort, missing-file stub, out-of-scope title -> default SOC.
@@ -95,6 +100,27 @@ What we can claim:
   effective sample size is the number of companies, not rows.
 - In FY2026 the model's P90 is too low (15-18% above P90): consistent with the wage-weighted H-1B
   selection raising FY2026 wages.
+
+## Step 5: SBERT + XGBoost (held out, test used once; report only)
+
+Tuning (train fold only, CV log-pinball): depth 4 -> 0.0414, depth 8 -> 0.0395; chose max_depth 8,
+min_child_weight 50 (top of the grid; not tuned further). 0 crossed quantiles on test and shift.
+
+| Group | n (companies) | MAE(log) base / QR / **XGB** | ΔMAE XGB − QR [95% CI] | Cov80 base / QR / XGB |
+| --- | --- | --- | --- | --- |
+| LCA test | 29,972 (3,137) | 0.221 / 0.155 / **0.136** | −0.019 [−0.022, −0.016] | 0.923 / 0.770 / 0.743 |
+| LCA shift, seen | 97,335 (7,177) | 0.195 / 0.142 / **0.117** | −0.025 [−0.047, −0.008] | 0.975 / 0.815 / 0.750 |
+| LCA shift, unseen | 32,546 (6,802) | 0.194 / 0.159 / **0.149** | −0.010 [−0.013, −0.007] | 0.969 / 0.780 / **0.683** |
+| Postings test ⚠ | 75 (49) | 0.266 / 0.249 / 0.254 | +0.006 [−0.011, +0.018] | 0.787 / 0.533 / 0.507 |
+
+- **XGBoost is the most accurate model on LCA**, including unseen companies in FY2026 (−0.045 vs baseline,
+  CI [−0.077, −0.010], now clearly better than BLS where QuantReg was not significant).
+- **Its intervals are too narrow:** 74% coverage on test and 68% on unseen-company FY2026 (16-26% of wages
+  above P90). Better P50, worse calibration. A conformal/quantile recalibration fitted inside the train
+  fold would be the fix; not done.
+- **Postings: no model beats the others** (75 rows).
+- Not shipped: the app keeps QuantReg (no torch/SBERT in the desktop build). The serving-time (title-SOC)
+  check was not run for XGBoost.
 
 ## Step 7: skill-pay associations (Stage 2, postings only)
 
@@ -209,6 +235,8 @@ matcher. Re-scoring the same test rows with the title-derived SOC (same fitted m
 - **30,101 early-career rows (10.4%) have no county and therefore no metro**, all with `county_fips` null,
   concentrated in high-wage states (TX 5.5k, MA 3.9k, CA 3.0k, WA 2.0k, NJ 1.6k, CT 1.6k). They fall back to
   the state median, which is too low for them. Raised with Yifan (CT likely the 2022 planning-region change).
+- **macOS: torch + XGBoost in one process crashed silently** (two OpenMP runtimes). `xgb.py` encodes titles in
+  a subprocess, then trains without importing torch.
 - `tests/test_pipeline.py` fails on pandas 3.x (`load_oews` reads an xlsx straight from a zip stream).
   Data-side fix; does not affect models.
 
