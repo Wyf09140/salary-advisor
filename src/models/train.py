@@ -128,8 +128,17 @@ def main() -> None:
     table = results_table(tr, {"baseline": bls.loc[tr.index], "quantreg": fixed})
     print(table.drop(columns=["split", "fold"], errors="ignore").to_markdown(index=False, floatfmt=".4f"))
     artifact = build_artifact(df, bls, oews)
+    # Stage 2: skill associations from all postings (see src/models/skills.py)
+    from src.models.skills import MIN_SUPPORT, fit_skill_uplift, load_postings
+    post, post_bls = load_postings()
+    skills = fit_skill_uplift(post, post_bls)
+    artifact["skills"] = {"table": skills.to_dict("records"), "min_support": MIN_SUPPORT,
+                          "n_postings": int(len(post))}
     path = save_artifact(artifact)
-    print(f"\nSaved shipped model (QuantReg refitted on train+test folds, {artifact['fitted_rows']}) -> {path}")
+    print(f"\nStage 2: {len(skills)} skills pass the support rule; "
+          f"{int(skills.ci_excludes_0.sum())} have a 95% CI excluding 0.")
+    print(f"Saved shipped model (QuantReg refitted on train+test folds, {artifact['fitted_rows']}; "
+          f"skill table from {len(post):,} postings) -> {path}")
 
 
 if __name__ == "__main__":

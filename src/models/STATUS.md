@@ -13,14 +13,14 @@ Order changed for the Nov 30 code freeze: real `predict()` first so the app runs
 | 3 | Linear quantile regression (QuantReg) | ✅ done |
 | 4 | Model vs baseline on same rows, LCA and postings separately | ✅ done (test fold used once for QuantReg) |
 | 8a | Save model + real `predict()` (stub fallback) | ✅ done |
-| 7 | Stage 2 skill uplift (postings only) -> real `recommend()` | ⏭ next (`recommend()` is still the stub) |
-| 5 | SBERT title embeddings + XGBoost quantile models | ⬜ if time; report only, not shipped in the app |
+| 7 | Stage 2 skill uplift (postings only) -> real `recommend()` | ✅ done |
+| 5 | SBERT title embeddings + XGBoost quantile models | ⏭ next if time; report only, not shipped in the app |
 | 6 | Ablation: with vs without `wage_level` | ⬜ |
 | 9 | Final results table + caveats for the report | ⬜ |
 
 Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schema.py` are untouched.
-`predict()` now returns real model numbers when `models/quantile_models.pkl` exists; `recommend()` is
-still placeholder numbers.
+`predict()` and `recommend()` both return real model numbers when `models/quantile_models.pkl` exists
+(stub numbers otherwise).
 
 ## For the app (Otra): what `predict()` needs at runtime
 
@@ -58,7 +58,13 @@ still placeholder numbers.
   (never shift), stored as plain coefficients + column order + embedded OEWS table.
 - `src/models/predict.py`: real `predict()` (title -> SOC via rules + TitleMatcher, location -> metro via
   `location_to_metro`, OEWS lookup with the baseline's fallbacks, QuantReg, sorted quantiles), stub fallback.
-- `tests/test_predict.py`: predict() with a hand-made artifact (exact expected numbers), national fallback,
+- `src/models/skills.py`: Stage 2. Median quantile regression of log wage on all postings with Stage 1
+  controls + seniority (`wage_level`) + every skill passing the support rule (50+ postings with and
+  without); company-cluster bootstrap CIs; held-out check. `make train` stores the table in the pkl.
+- `recommend()`: missing skills with a positive estimate, delta = profile P50 x (exp(coef) - 1), largest
+  first. May return fewer than top_k if few positive skills are missing.
+- `tests/test_skills.py`: support rule; recovers a planted +0.20 skill effect and a zero effect.
+- `tests/test_predict.py`: recommend() ordering, exclusions and exact delta; predict() with a hand-made artifact (exact expected numbers), national fallback,
   crossing sort, missing-file stub, out-of-scope title -> default SOC.
 - `tests/test_evaluate.py`, `tests/test_split.py`, `tests/test_train.py`: hand-computed metrics; no company
   in both folds; shift never in train/test; QuantReg recovers known quantile lines on synthetic data;
@@ -89,6 +95,34 @@ What we can claim:
   effective sample size is the number of companies, not rows.
 - In FY2026 the model's P90 is too low (15-18% above P90): consistent with the wage-weighted H-1B
   selection raising FY2026 wages.
+
+## Step 7: skill-pay associations (Stage 2, postings only)
+
+Data: 1,338 postings with salary (all levels: 645 mid-senior, 327 unknown, 280 entry, 86 associate),
+1,030 mention at least one skill, 697 companies. Below the support rule: go (25), airflow (21), llm (30).
+
+Median log-wage difference for postings that mention the skill vs otherwise-similar postings that do
+not (controls: occupation, area, seniority). 95% CI from a company-cluster bootstrap (300 resamples).
+
+| Skill | Postings | % difference | 95% CI | Clear? |
+| --- | --- | --- | --- | --- |
+| machine_learning | 188 | +15.6% | [+5.9%, +25.5%] | ✅ |
+| spark | 83 | +10.6% | [+0.1%, +19.4%] | ✅ (barely) |
+| nlp | 57 | +13.5% | [-4.3%, +23.0%] | no |
+| kubernetes | 97 | +9.2% | [-1.9%, +24.0%] | no |
+| linux | 133 | +6.8% | [-2.6%, +12.7%] | no |
+| javascript / java / aws / gcp / deep_learning / cpp | 59-264 | +2% to +5% | all include 0 | no |
+| python / statistics / power_bi / azure / tableau | 60-378 | about 0 | all include 0 | no |
+| docker / git | 99-131 | -6% to -7% | include 0 | no |
+| sql | 453 | **-4.4%** | [-9.0%, -0.6%] | ✅ negative |
+
+- **Only machine_learning and spark are clearly positive.** SQL is clearly negative, most likely because it
+  marks analyst-type roles that pay less, not because SQL lowers pay. This is association, not causation.
+- **Held-out check:** adding skills to the controls changes test-fold postings P50 error by -0.005
+  [-0.015, +0.005] MAE(log): **no detectable improvement in wage prediction** from skill mentions.
+- `recommend()` ranks by the point estimate among positive skills, so most suggestions shown in the app
+  (nlp, kubernetes, linux, ...) are **not statistically distinguishable from zero**. The report and app
+  copy must say "associated with", and should note that only ML and Spark are clearly supported.
 
 ## Serving-time check: accuracy with the SOC the app actually gets
 

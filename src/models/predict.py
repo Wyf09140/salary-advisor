@@ -13,8 +13,9 @@ Prediction-time pipeline (same code as the training data pipeline):
   OEWS P10/P50/P90 for (metro, SOC) -> linear features -> QuantReg tau 0.1/0.5/0.9 -> sorted USD
 skills and years_exp are not Stage 1 inputs (LCA rows have neither); skills drive recommend().
 
-recommend() is still the STUB until Stage 2 (skill uplift) is trained.
+recommend() ranks missing skills by their postings-based P50 association (Stage 2, skills.py).
 """
+import math
 import pickle
 import warnings
 from functools import lru_cache
@@ -102,11 +103,26 @@ def predict(title: str, location: str, skills: list[str], years_exp: float | Non
     return _stub_predict()
 
 
+def _stub_recommend(have: set, top_k: int) -> list[tuple[str, float]]:
+    missing = [s for s in SKILLS if s not in have]
+    return [(s, 5_000.0 - 500.0 * i) for i, s in enumerate(missing[:top_k])]
+
+
 def recommend(profile: dict, top_k: int = 5) -> list[tuple[str, float]]:
     """Return up to top_k (skill, delta_p50_usd) for skills missing from profile["skills"],
     largest predicted P50 uplift first. Associations, not causal effects.
 
-    STUB until Stage 2 is trained: the deltas below are placeholders, not estimates."""
-    have = {s.lower() for s in profile.get("skills", [])}
-    missing = [s for s in SKILLS if s not in have]
-    return [(s, 5_000.0 - 500.0 * i) for i, s in enumerate(missing[:top_k])]
+    delta = P50 from predict() for this profile * (exp(coef) - 1), where coef is the skill's median
+    log-wage association in postings (src/models/skills.py). Only skills that pass the support rule
+    and have a positive estimate are returned, so fewer than top_k may come back. Placeholder
+    numbers are used only when no trained skill table is available."""
+    have = {str(s).lower() for s in profile.get("skills", []) or []}
+    art = _artifact()
+    table = (art or {}).get("skills", {}).get("table")
+    if not table:
+        return _stub_recommend(have, top_k)
+    p50 = predict(profile.get("title", ""), profile.get("location", ""), sorted(have),
+                  profile.get("years_exp"))["p50"]
+    recs = [(r["skill"], p50 * (math.exp(r["coef"]) - 1)) for r in table
+            if r["coef"] > 0 and r["skill"] not in have]
+    return sorted(recs, key=lambda t: -t[1])[:top_k]

@@ -78,3 +78,22 @@ def test_title_to_soc_falls_back_to_default_for_out_of_scope(monkeypatch):
     assert P.title_to_soc("zzz") == P.DEFAULT_SOC               # unmatched
     assert P.title_to_soc("Data Scientist") == "15-2051"
     P.title_to_soc.cache_clear()
+
+
+def test_recommend_uses_skill_table(model, monkeypatch, tmp_path):
+    model()
+    art = pickle.loads(P.MODEL_PATH.read_bytes())
+    art["skills"] = {"table": [{"skill": "spark", "coef": 0.10}, {"skill": "python", "coef": 0.05},
+                               {"skill": "sql", "coef": -0.04}, {"skill": "aws", "coef": 0.02}]}
+    P.MODEL_PATH.write_bytes(pickle.dumps(art))
+    P._artifact.cache_clear()
+    out = P.recommend({"title": "Software Engineer", "location": "San Jose, CA", "skills": ["Python"]}, top_k=5)
+    assert [s for s, _ in out] == ["spark", "aws"]          # owned (case-insensitive) and negative dropped
+    assert out[0][1] == pytest.approx(200e3 * (math.exp(0.10) - 1))  # P50 x (exp(coef) - 1)
+    assert len(P.recommend({"title": "x", "location": "San Jose, CA", "skills": []}, top_k=2)) == 2
+
+
+def test_recommend_without_skill_table_uses_stub(model):
+    model()  # artifact has no "skills" entry
+    out = P.recommend({"title": "SWE", "location": "Boston, MA", "skills": ["python"]}, top_k=3)
+    assert out == P._stub_recommend({"python"}, 3)
