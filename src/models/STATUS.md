@@ -1,8 +1,10 @@
 # Models workstream: status (owner: Pubudu)
 
-_Last updated: 2026-11-20 · branch `model/eval-harness` (PR not opened yet; several steps will go in one PR)_
+_Last updated: 2026-11-28 · branch `model/eval-harness` (PR not opened yet; several steps will go in one PR)_
 
 ## Where we are
+
+Order changed for the Nov 30 code freeze: real `predict()` first so the app runs on real numbers.
 
 | # | Step | Status |
 | --- | --- | --- |
@@ -10,14 +12,29 @@ _Last updated: 2026-11-20 · branch `model/eval-harness` (PR not opened yet; sev
 | 2 | Employer-grouped train/test split | ✅ done |
 | 3 | Linear quantile regression (QuantReg) | ✅ done |
 | 4 | Model vs baseline on same rows, LCA and postings separately | ✅ done (test fold used once for QuantReg) |
-| 5 | SBERT title embeddings + XGBoost quantile models | ⏭ next |
+| 8a | Save model + real `predict()` (stub fallback) | ✅ done |
+| 7 | Stage 2 skill uplift (postings only) -> real `recommend()` | ⏭ next (`recommend()` is still the stub) |
+| 5 | SBERT title embeddings + XGBoost quantile models | ⬜ if time; report only, not shipped in the app |
 | 6 | Ablation: with vs without `wage_level` | ⬜ |
-| 7 | Stage 2 skill uplift (postings only) | ⬜ |
-| 8 | Save models, real `predict()` / `recommend()` (stub stays as fallback) | ⬜ |
 | 9 | Final results table + caveats for the report | ⬜ |
 
 Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schema.py` are untouched.
-The app keeps running on the stub until Step 8.
+`predict()` now returns real model numbers when `models/quantile_models.pkl` exists; `recommend()` is
+still placeholder numbers.
+
+## For the app (Otra): what `predict()` needs at runtime
+
+- `models/quantile_models.pkl` (~270 KB, from `make train`; gitignored, regenerate or share it)
+- `data/processed/city_metro.parquet` and `oews.parquet` (for `location_to_metro`)
+- `data/raw/db_31_0_text.zip` (O*NET, 13 MB, public: URL in `config/sources.yaml`) for title -> SOC.
+  Without it only keyword rules are used; unmatched titles default to Software Developers.
+- First call takes about 1 s (builds the title index), then ~0.2 s per call.
+- Free-text location is fine: "San Jose, CA", "Mountain View, CA", "Seattle,WA" match a metro; "NY"
+  uses the state; "Bay Area" / "remote" use the national median. `years_exp=None` is fine.
+- Any failure falls back to the stub numbers with one warning, so the app never crashes.
+- Desktop .exe: add the four files above to `DATAS` in `src/desktop/build.py`. No torch/SBERT needed.
+- Checked: Otra's `src/app/server.py` `estimate()` returns real ranges with this branch, and the
+  `app/desktop` branch merges into this one with no conflicts (server, interface and component tests pass).
 
 ## What's in this branch
 
@@ -37,6 +54,12 @@ The app keeps running on the stub until Step 8.
 - `src/models/train.py`: `fit_quantreg()` (statsmodels QuantReg on log wage, tau 0.1/0.5/0.9),
   `predict_quantreg()`, `fix_crossing()` (sort + count). `make train` fits on the train fold and reports
   train-fold metrics only.
+- `src/models/train.py` also builds and saves the shipped model: QuantReg refitted on train + test folds
+  (never shift), stored as plain coefficients + column order + embedded OEWS table.
+- `src/models/predict.py`: real `predict()` (title -> SOC via rules + TitleMatcher, location -> metro via
+  `location_to_metro`, OEWS lookup with the baseline's fallbacks, QuantReg, sorted quantiles), stub fallback.
+- `tests/test_predict.py`: predict() with a hand-made artifact (exact expected numbers), national fallback,
+  crossing sort, missing-file stub, out-of-scope title -> default SOC.
 - `tests/test_evaluate.py`, `tests/test_split.py`, `tests/test_train.py`: hand-computed metrics; no company
   in both folds; shift never in train/test; QuantReg recovers known quantile lines on synthetic data;
   crossing fix; guard that no predict-time-unavailable column enters the features.
@@ -66,6 +89,21 @@ What we can claim:
   effective sample size is the number of companies, not rows.
 - In FY2026 the model's P90 is too low (15-18% above P90): consistent with the wage-weighted H-1B
   selection raising FY2026 wages.
+
+## Serving-time check: accuracy with the SOC the app actually gets
+
+The table above uses LCA's employer-filed SOC. `predict()` only has a title, so SOC comes from the title
+matcher. Re-scoring the same test rows with the title-derived SOC (same fitted model, no tuning):
+
+| Model (test fold, LCA, n = 29,972) | MAE(log), filed SOC | MAE(log), title SOC | Cov80, title SOC |
+| --- | --- | --- | --- |
+| BLS baseline | 0.221 | 0.247 | 0.863 |
+| QuantReg | 0.155 | **0.173** | 0.724 |
+
+- Title-derived SOC agrees with the filed SOC on 72% of LCA test rows (60% exact on a raw sample before
+  defaulting; ~28% of LCA titles match no project SOC and default to 15-1252).
+- Both models get worse; QuantReg still beats the baseline. **Quote 0.173 as the accuracy a user gets.**
+- Postings are unchanged because their SOC already came from the same title matcher.
 
 ## Step 3: QuantReg on the train fold (in-sample, not a result to claim)
 
@@ -127,8 +165,9 @@ What we can claim:
   accuracy claim is supportable either way.
 - **One company can move the test set:** Google (2.4% of rows) is entirely in test. Final results will
   include a check with a different hash seed.
-- **Train/serve SOC mismatch:** LCA `soc_code` is employer-filed, but `predict()` gets SOC from
-  `TitleMatcher`. Agreement rate to be measured before relying on SOC as a feature.
+- **Train/serve SOC mismatch (measured):** title-derived SOC matches the filed SOC on 72% of LCA test
+  rows; serving-time MAE is 0.173 vs 0.155 with filed SOC. Titles like "SWE" or "Product Manager" fall
+  back to Software Developers.
 - **`years_exp` is NaN for all LCA rows** (52% present in early-career postings), so it partly encodes the
   data source. Covered by the Step 6 ablation.
 - **Postings employers include staffing agencies** (DICE, JOBOT, PIPER), so `employer` is sometimes the
@@ -142,5 +181,5 @@ What we can claim:
 ## Needs from others
 
 - Nothing blocking. Yifan: county matching gap (10% of rows, see Known issues).
-- Otra: app location dropdown will use OEWS metro names; models will provide the list in `src/models/`
-  (Step 8).
+- Otra: the app sends free-text location (not the dropdown we discussed); that works. To ship the desktop
+  .exe, bundle the four runtime files listed under "For the app".

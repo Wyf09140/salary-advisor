@@ -21,7 +21,8 @@ Input: data/processed/train.parquet (schema in src/data/schema.py; caveats in sr
 5. Evaluation (src/models/evaluate.py): mae_log on P50, pinball loss at each tau, and P10-P90
    coverage, against the BLS median baseline on the same rows. `make train` reports the train
    fold only; the test fold is scored once, in `make evaluate`.
-6. Save (Step 8): models/quantile_models.pkl, loaded by src/models/predict.py.
+6. Save: `make train` writes models/quantile_models.pkl (QuantReg params refitted on train+test folds,
+   column order, embedded OEWS table), loaded by src/models/predict.py.
 """
 import numpy as np
 import pandas as pd
@@ -75,6 +76,42 @@ def train_linear(df: pd.DataFrame, bls: pd.DataFrame):
     return models, X
 
 
+ARTIFACT_VERSION = 1
+
+
+def build_artifact(df: pd.DataFrame, bls: pd.DataFrame, oews: pd.DataFrame) -> dict:
+    """Model shipped to predict(): QuantReg refitted on train + test folds (never shift).
+
+    The reported held-out numbers come from the train-fold fit in `make evaluate`; refitting the
+    same specification on more rows for the shipped model is standard and can only add data.
+    Only plain Python/pandas objects are stored, so predict() needs neither statsmodels nor the
+    training data. The OEWS table is embedded so the app needs one file for the BLS lookup.
+    """
+    from src.models.features import LINEAR_COLUMNS, linear_features
+    X = linear_features(df, bls)
+    rows = df["fold"].isin(["train", "test"]) & X.notna().all(axis=1)
+    models = fit_quantreg(X[rows], np.log(df.loc[rows, "annual_wage"]))
+    return {
+        "version": ARTIFACT_VERSION,
+        "model": "quantreg",
+        "columns": list(LINEAR_COLUMNS),
+        "params": {t: models[t].to_dict() for t in models},
+        "oews": oews.reset_index(drop=True),
+        "fitted_rows": {s: int(n) for s, n in df.loc[rows, "source"].value_counts().items()},
+        "trained_on": pd.Timestamp.now().isoformat(timespec="seconds"),
+    }
+
+
+def save_artifact(artifact: dict, path=None):
+    import pickle
+    from src.config import MODELS
+    path = path or MODELS / "quantile_models.pkl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        pickle.dump(artifact, f)
+    return path
+
+
 def main() -> None:
     from src.models.evaluate import results_table
     df, oews, bls = load_stage1()
@@ -90,6 +127,9 @@ def main() -> None:
     print("\nTrain fold only (in-sample; the test fold is scored in `make evaluate`):\n")
     table = results_table(tr, {"baseline": bls.loc[tr.index], "quantreg": fixed})
     print(table.drop(columns=["split", "fold"], errors="ignore").to_markdown(index=False, floatfmt=".4f"))
+    artifact = build_artifact(df, bls, oews)
+    path = save_artifact(artifact)
+    print(f"\nSaved shipped model (QuantReg refitted on train+test folds, {artifact['fitted_rows']}) -> {path}")
 
 
 if __name__ == "__main__":

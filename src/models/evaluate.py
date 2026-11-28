@@ -159,6 +159,37 @@ def main() -> None:
     print("\nQuantReg minus baseline, company-cluster bootstrap 95% CI (negative = QuantReg better):\n")
     comp = comparison_table(held, qr, bls, groups={"test", "shift", "shift_unseen"})
     print(comp.to_markdown(index=False))
+    serving_check(held[held["eval_fold"] == "test"], models, oews)
+
+
+def serving_check(test: pd.DataFrame, models: dict, oews: pd.DataFrame) -> None:
+    """Re-score the test fold with the SOC predict() would use (from the title), not the filed SOC.
+
+    Training and the table above use LCA's employer-filed SOC; the app only has a title. This shows
+    the accuracy a user actually gets. Same fitted model, so it is not tuning on test.
+    """
+    from src.data.baseline import baseline_predictions
+    from src.models.features import linear_features
+    from src.models.predict import DEFAULT_SOC
+    from src.models.train import fix_crossing, predict_quantreg
+    from src.config import SOC_CODES
+    try:
+        from src.data.titles import TitleMatcher
+        soc, _ = TitleMatcher().match(test["title"])
+    except FileNotFoundError:
+        print("\n(serving check skipped: O*NET zip not in data/raw)")
+        return
+    served = test.copy()
+    served["soc_code"] = soc.where(soc.isin(SOC_CODES), DEFAULT_SOC)
+    agree = (served["soc_code"] == test["soc_code"]).groupby(test["source"]).mean()
+    bls_s = baseline_predictions(served, oews)
+    qr_s, _ = fix_crossing(predict_quantreg(models, linear_features(served, bls_s)))
+    print("\nServing-time check, test fold: SOC from the title (as in predict()) instead of the filed SOC.")
+    print("SOC agreement with the filed/pipeline SOC: "
+          + ", ".join(f"{s} {a:.1%}" for s, a in agree.items()) + "\n")
+    t = results_table(served, {"baseline (title SOC)": bls_s, "quantreg (title SOC)": qr_s},
+                      by=("source", "eval_fold"))
+    print(t.to_markdown(index=False, floatfmt=".4f"))
 
 
 if __name__ == "__main__":
