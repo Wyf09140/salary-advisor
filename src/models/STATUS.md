@@ -15,8 +15,8 @@ Order changed for the Nov 30 code freeze: real `predict()` first so the app runs
 | 8a | Save model + real `predict()` (stub fallback) | ✅ done |
 | 7 | Stage 2 skill uplift (postings only) -> real `recommend()` | ✅ done |
 | 5 | SBERT title embeddings + XGBoost quantile models | ✅ done (report only, not shipped in the app) |
-| 6 | Ablation: with vs without `wage_level` | ⏭ next |
-| 9 | Final results table + caveats for the report | ⬜ |
+| 6 | Ablation: with vs without `wage_level` | ✅ done (CV inside train fold; test not used) |
+| 9 | Final results table + caveats for the report | ⏭ next |
 
 Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schema.py` are untouched.
 `predict()` and `recommend()` both return real model numbers when `models/quantile_models.pkl` exists
@@ -61,6 +61,9 @@ Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schem
 - `src/models/xgb.py`: SBERT (all-MiniLM-L6-v2) title embeddings, cached in `models/cache/`, PCA(32) fitted
   on train-fold titles, plus the QuantReg features -> one multi-quantile XGBoost model. Tuned by 5-fold
   GroupKFold by company inside the train fold; test scored once. `python -m src.models.xgb` (~2 min).
+- `src/models/ablation.py`: Step 6. QuantReg with extra inputs predict() does not have (`wage_level`,
+  `years_exp`), scored out-of-fold with 5-fold GroupKFold by company inside the train fold.
+  `python -m src.models.ablation` (~30 s).
 - `src/models/skills.py`: Stage 2. Median quantile regression of log wage on all postings with Stage 1
   controls + seniority (`wage_level`) + every skill passing the support rule (50+ postings with and
   without); company-cluster bootstrap CIs; held-out check. `make train` stores the table in the pkl.
@@ -68,6 +71,7 @@ Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schem
   first. May return fewer than top_k if few positive skills are missing.
 - `tests/test_xgb.py`: hand-computed log pinball; multi-quantile XGBoost roughly calibrated on synthetic data;
   embedding cache only encodes new titles.
+- `tests/test_ablation.py`: source-specific level dummies, years_exp flag, out-of-fold coverage and sorting.
 - `tests/test_skills.py`: support rule; recovers a planted +0.20 skill effect and a zero effect.
 - `tests/test_predict.py`: recommend() ordering, exclusions and exact delta; predict() with a hand-made artifact (exact expected numbers), national fallback,
   crossing sort, missing-file stub, out-of-scope title -> default SOC.
@@ -121,6 +125,29 @@ min_child_weight 50 (top of the grid; not tuned further). 0 crossed quantiles on
 - **Postings: no model beats the others** (75 rows).
 - Not shipped: the app keeps QuantReg (no torch/SBERT in the desktop build). The serving-time (title-SOC)
   check was not run for XGBoost.
+
+## Step 6: ablation (what if we used inputs the app does not have?)
+
+QuantReg, out-of-fold over 5 company-grouped folds inside the train fold (test fold not touched).
+Δ vs the shipped feature set, company-cluster bootstrap 95% CI (negative = better).
+
+| Variant | Source | MAE(log) | ΔMAE [95% CI] | Pinball10 | Cov80 |
+| --- | --- | --- | --- | --- | --- |
+| base (shipped) | LCA | 0.140 | | 3,254 | 0.793 |
+| + wage_level | LCA | **0.124** | −0.016 [−0.023, −0.008] | **2,289** | 0.783 |
+| + years_exp | LCA | 0.140 | 0.000 (never stated for LCA) | 3,254 | 0.793 |
+| base (shipped) | postings ⚠ | 0.250 | | 5,723 | 0.584 |
+| + wage_level | postings ⚠ | 0.311 | **+0.060** [+0.034, +0.085] | 5,191 | 0.502 |
+| + years_exp | postings ⚠ | 0.239 | −0.012 [−0.023, −0.000] | 5,232 | 0.677 |
+
+- **wage_level would make LCA look ~11% more accurate**, mostly at P10 (pinball10 −30%): the level says which
+  OEWS-based wage floor the offer must clear. That accuracy is not available to a user, so a model using it
+  would overstate real-world performance. This is why it is excluded.
+- **It also hurts postings** (+0.06 MAE): the dummies mean different things per source (an LCA Level I
+  floor vs a LinkedIn "entry" tag), and a model fitted on 128k LCA rows applies the LCA meaning.
+- **years_exp only matters for postings** and mostly through its "stated" flag, which is ~a source indicator
+  (never stated in LCA). It widens postings intervals (0.58 -> 0.68 coverage) but would make a user's range
+  depend on whether their resume states years. Not shipped; noted as future work (source-aware calibration).
 
 ## Step 7: skill-pay associations (Stage 2, postings only)
 
@@ -229,7 +256,7 @@ matcher. Re-scoring the same test rows with the title-derived SOC (same fitted m
   rows; serving-time MAE is 0.173 vs 0.155 with filed SOC. Titles like "SWE" or "Product Manager" fall
   back to Software Developers.
 - **`years_exp` is NaN for all LCA rows** (52% present in early-career postings), so it partly encodes the
-  data source. Covered by the Step 6 ablation.
+  data source. Step 6: helps postings slightly via that source signal; not used.
 - **Postings employers include staffing agencies** (DICE, JOBOT, PIPER), so `employer` is sometimes the
   recruiter, not the hiring company.
 - **30,101 early-career rows (10.4%) have no county and therefore no metro**, all with `county_fips` null,
