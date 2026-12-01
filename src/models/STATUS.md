@@ -1,6 +1,6 @@
 # Models workstream: status (owner: Pubudu)
 
-_Last updated: 2026-11-28 · branch `model/eval-harness` (PR not opened yet; several steps will go in one PR)_
+_Last updated: 2026-11-30 · branch `model/eval-harness` (PR not opened yet; several steps will go in one PR)_
 
 ## Where we are
 
@@ -16,7 +16,7 @@ Order changed for the Nov 30 code freeze: real `predict()` first so the app runs
 | 7 | Stage 2 skill uplift (postings only) -> real `recommend()` | ✅ done |
 | 5 | SBERT title embeddings + XGBoost quantile models | ✅ done (report only, not shipped in the app) |
 | 6 | Ablation: with vs without `wage_level` | ✅ done (CV inside train fold; test not used) |
-| 9 | Final results table + caveats for the report | ⏭ next |
+| 9 | Final results table + caveats for the report | ✅ done -> `src/models/RESULTS.md` |
 
 Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schema.py` are untouched.
 `predict()` and `recommend()` both return real model numbers when `models/quantile_models.pkl` exists
@@ -35,6 +35,8 @@ Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schem
 - Desktop .exe: add the four files above to `DATAS` in `src/desktop/build.py`. No torch/SBERT needed.
 - Checked: Otra's `src/app/server.py` `estimate()` returns real ranges with this branch, and the
   `app/desktop` branch merges into this one with no conflicts (server, interface and component tests pass).
+
+**All 9 steps done.** Report-ready tables and caveats: [`RESULTS.md`](RESULTS.md).
 
 ## What's in this branch
 
@@ -250,8 +252,9 @@ matcher. Re-scoring the same test rows with the title-derived SOC (same fitted m
   also be fitted inside the train fold.
 - **Only 75 postings rows in test (49 companies).** Postings CIs span roughly ±0.05 MAE, so no postings
   accuracy claim is supportable either way.
-- **One company can move the test set:** Google (2.4% of rows) is entirely in test. Final results will
-  include a check with a different hash seed.
+- **One company can move the test set** (Google is 13% of LCA test rows). Checked with 4 other split
+  seeds: QuantReg − BLS ranged −0.066 to −0.099; the reported split is the most conservative
+  (`python -m src.models.evaluate seeds`).
 - **Train/serve SOC mismatch (measured):** title-derived SOC matches the filed SOC on 72% of LCA test
   rows; serving-time MAE is 0.173 vs 0.155 with filed SOC. Titles like "SWE" or "Product Manager" fall
   back to Software Developers.

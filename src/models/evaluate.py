@@ -192,5 +192,35 @@ def serving_check(test: pd.DataFrame, models: dict, oews: pd.DataFrame) -> None:
     print(t.to_markdown(index=False, floatfmt=".4f"))
 
 
+def seed_robustness(seeds=("salary-advisor-2026", "seed-a", "seed-b", "seed-c", "seed-d")) -> pd.DataFrame:
+    """Re-run the QuantReg vs baseline LCA test comparison under different company splits.
+
+    Checks that the headline does not hinge on which big companies (e.g. Google) landed in test.
+    The first seed is the one used for every reported number.
+    """
+    from src.models.split import assign_folds
+    from src.models.train import fix_crossing, load_stage1, predict_quantreg, train_linear
+    df0, _, bls = load_stage1()
+    rows = []
+    for seed in seeds:
+        df = df0.drop(columns=["company", "fold", "shift_seen"]).join(assign_folds(df0, seed=seed))
+        models, X = train_linear(df, bls)
+        te = df[(df["fold"] == "test") & (df["source"] == "lca") & X.notna().all(axis=1)]
+        qr, _ = fix_crossing(predict_quantreg(models, X.loc[te.index]))
+        top = te["company"].value_counts(normalize=True)
+        rows.append({"seed": seed, "n_test": len(te), "largest_test_company": f"{top.index[0]} ({top.iloc[0]:.0%})",
+                     "mae_log_baseline": mae_log(te["annual_wage"], bls.loc[te.index, "p50"]),
+                     "mae_log_quantreg": mae_log(te["annual_wage"], qr["p50"]),
+                     "cov80_quantreg": coverage(te["annual_wage"], qr["p10"], qr["p90"])})
+    out = pd.DataFrame(rows)
+    out["delta"] = out["mae_log_quantreg"] - out["mae_log_baseline"]
+    return out
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if sys.argv[1:] == ["seeds"]:
+        print("QuantReg vs baseline on LCA test under 5 different company splits:\n")
+        print(seed_robustness().to_markdown(index=False, floatfmt=".4f"))
+    else:
+        main()
