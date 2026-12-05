@@ -34,40 +34,6 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
 
-/* ---------- page behind the island (web only) ---------- */
-.sky { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
-.cloud {
-  position: absolute; aspect-ratio: 3 / 1; animation: drift 120s linear infinite;
-  background:
-    radial-gradient(closest-side, #fff 96%, transparent) 8% 78% / 34% 62% no-repeat,
-    radial-gradient(closest-side, #fff 96%, transparent) 34% 30% / 38% 92% no-repeat,
-    radial-gradient(closest-side, #fff 96%, transparent) 62% 46% / 34% 78% no-repeat,
-    radial-gradient(closest-side, #fff 96%, transparent) 90% 76% / 28% 56% no-repeat,
-    radial-gradient(closest-side, #fff 96%, transparent) 50% 96% / 92% 44% no-repeat;
-  filter: drop-shadow(0 18px 18px rgba(64, 110, 190, .16));
-}
-.cloud.far { width: 260px; opacity: .55; filter: blur(3px); animation-duration: 170s; }
-.cloud.mid { width: 380px; opacity: .75; animation-duration: 140s; }
-.cloud.near { width: 520px; opacity: .92; }
-.c1 { top: 10%; left: 70%; } .c2 { top: 40%; left: -6%; animation-delay: -50s; }
-.c3 { top: 66%; left: 46%; animation-delay: -90s; } .c4 { top: 82%; left: 2%; animation-delay: -30s; }
-.c5 { top: 52%; left: 80%; animation-delay: -120s; }
-@keyframes drift { from { transform: translateX(-15vw); } to { transform: translateX(25vw); } }
-.hero {
-  position: relative; z-index: 1; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
-  justify-content: flex-end; text-align: center; padding: 0 20px 14vh; transition: opacity .4s var(--spring);
-}
-body.open .hero { opacity: .35; }
-.hero h1 { margin: 0; font-family: var(--font-display); font-size: clamp(2.2rem, 5.4vw, 4rem); font-weight: 700; letter-spacing: -.03em; line-height: 1.04; }
-.hero p { margin: 18px auto 0; max-width: 34rem; font-size: 1.05rem; line-height: 1.55; color: var(--ink-muted); }
-.hero-cta {
-  margin-top: 30px; height: 50px; padding: 0 26px; border: 0; border-radius: 999px; background: #141417; color: #fff;
-  font-weight: 600; font-size: 1rem; display: inline-flex; align-items: center; gap: 10px;
-  box-shadow: 0 14px 28px -16px rgba(20, 21, 26, .8); transition: transform .2s var(--spring);
-}
-.hero-cta:hover { transform: translateY(-2px); }
-.hero-cta:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
-kbd { font-family: inherit; font-size: .78rem; padding: 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, .16); }
 
 /* ---------- island ---------- */
 .island {
@@ -179,9 +145,37 @@ kbd { font-family: inherit; font-size: .78rem; padding: 2px 7px; border-radius: 
 }
 .tile:hover::after, .tile:focus-visible::after { opacity: 1; transform: translateX(-50%); }
 .tile.more { background: rgba(255, 255, 255, .1); color: var(--muted); }
-.tile.add { background: transparent; border: 1px dashed rgba(255, 255, 255, .25); color: var(--muted); font-size: 1rem; overflow: hidden; }
-.tile.add select { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.tile.add:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tile.add { background: transparent; border: 1px dashed rgba(255, 255, 255, .25); color: var(--muted); font-size: 1rem; font-weight: 500; }
+.tile.add:hover { border-color: rgba(255, 255, 255, .5); color: var(--text); }
+.tile.add[aria-expanded="true"] { border: 1px solid var(--blue); background: var(--blue-soft); color: var(--text); transform: none; }
+
+/* skill picker: opens under the widgets, inside the panel, so the window grows to fit it */
+.picker { margin: 10px 4px 0; padding: 12px 14px 14px; border-radius: 18px; background: rgba(255, 255, 255, .035); border: 1px solid var(--line); animation: fadein .35s var(--spring); }
+.picker-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.picker-title { font-size: .78rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.picker-search-wrap { position: relative; flex: 0 1 300px; }
+.picker-search-wrap svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+.picker-search { width: 100%; height: 32px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); padding: 0 14px 0 34px; outline: none; font-size: .84rem; transition: border-color .15s, box-shadow .15s; }
+.picker-search::placeholder { color: var(--faint); }
+.picker-search::-webkit-search-cancel-button { display: none; }
+.picker-search:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.picker-count { font-size: .76rem; color: var(--faint); white-space: nowrap; }
+.picker-done { margin-left: auto; height: 30px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--text); color: var(--isl-solid); font-weight: 700; font-size: .78rem; transition: transform .15s var(--spring), opacity .15s; }
+.picker-done:hover { transform: scale(1.04); }
+.picker-done:focus-visible, .chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.picker-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  height: 30px; padding: 0 12px 0 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .05);
+  display: inline-flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 600; color: var(--muted);
+  transition: background .15s, border-color .15s, color .15s, transform .15s var(--spring);
+}
+.chip:hover { background: rgba(255, 255, 255, .1); color: var(--text); }
+.chip:active { transform: scale(.96); }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.chip svg { display: none; color: var(--blue); margin-right: -2px; }
+.chip[aria-pressed="true"] { background: var(--blue-soft); border-color: rgba(91, 140, 255, .5); color: var(--text); }
+.chip[aria-pressed="true"] svg { display: block; }
+.picker-empty { font-size: .8rem; color: var(--faint); padding: 6px 2px; }
 
 /* D. skills to add */
 .w-todo { flex: 1 1 auto; min-width: 210px; }
@@ -244,28 +238,15 @@ kbd { font-family: inherit; font-size: .78rem; padding: 2px 7px; border-radius: 
 .big { transition: color .3s; }
 .day[aria-pressed="true"] { animation: checkpop .4s var(--spring); }
 
-/* ---------- narrow screens: wrap widgets ---------- */
-/* Narrow browser windows only (the desktop app's window is exactly as wide as the bar, so it is excluded). */
 .panel { max-height: calc(100vh - 8px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-@media (max-width: 1215px) {
-  html:not(.desktop) .widgets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
-  html:not(.desktop) .sep { display: none; }
-  html:not(.desktop) .w-hero, html:not(.desktop) .w-resume { grid-column: 1 / -1; }
-  html:not(.desktop) .w-resume { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 8px 12px; }
-  html:not(.desktop) .w-resume .doc { width: 34px; height: 34px; }
-  html:not(.desktop) .scrub { margin-top: 12px; }
-  html:not(.desktop) .w-big { align-items: flex-start; text-align: left; }
-}
 @media (max-width: 640px) {
-  html:not(.desktop) .widgets { grid-template-columns: 1fr; }
   .panel { padding: 8px 10px 14px; }
   .w-hero { gap: 12px; } .art { width: 104px; height: 104px; padding: 10px; } .art b { font-size: 1.4rem; }
-  .pill-sub, .hero-cta kbd { display: none; }
+  .pill-sub { display: none; }
 }
 
 /* ---------- desktop app (src/desktop): the native window is the island ---------- */
 html.desktop, html.desktop body { background: var(--isl-solid); min-height: 0; height: 100%; overflow: hidden; }
-html.desktop .sky, html.desktop .hero { display: none; }
 html.desktop .island {
   inset: 0; left: 0; transform: none; width: 100% !important; height: 100% !important; border-radius: 0;
   background: var(--isl-bg); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; transition: none;
@@ -281,11 +262,6 @@ html.desktop .pill-sub { display: inline; }
 </style>
 </head>
 <body class="open">
-<div class="sky" aria-hidden="true">
-  <div class="cloud far c1"></div><div class="cloud far c5"></div>
-  <div class="cloud mid c2"></div><div class="cloud mid c3"></div><div class="cloud near c4"></div>
-</div>
-
 <div class="island expanded" id="island">
   <button class="face pill" id="pill" type="button" aria-expanded="true" aria-controls="panel" tabindex="-1">
     <span class="pill-dot" id="pill-dot"></span><span id="pill-text">Check your pay</span>
@@ -379,14 +355,21 @@ html.desktop .pill-sub { display: inline; }
       </button>
       <input type="file" id="file" accept=".pdf,.docx,.txt" hidden>
     </div>
+
+    <div class="picker" id="picker" hidden>
+      <div class="picker-head">
+        <span class="picker-title">Add your skills</span>
+        <div class="picker-search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="picker-search" id="picker-search" type="search" placeholder="Search skills" aria-label="Search skills" autocomplete="off" spellcheck="false">
+        </div>
+        <span class="picker-count" id="picker-count"></span>
+        <button class="picker-done" id="picker-done" type="button">Done</button>
+      </div>
+      <div class="picker-chips" id="picker-chips" role="group" aria-label="Skills"></div>
+    </div>
   </section>
 </div>
-
-<main class="hero">
-  <h1>Is your pay on target?</h1>
-  <p>Everything lives in the bar at the top: where your pay sits in the market range for your role and city, and the skills linked to higher pay. Change anything and it updates live.</p>
-  <button class="hero-cta" id="hero-cta" type="button">Open the advisor <kbd>/</kbd></button>
-</main>
 
 <script>
 "use strict";
@@ -401,20 +384,15 @@ const island = $("#island"), pill = $("#pill"), panel = $("#panel");
 const DEFAULTS = { title: "Data Scientist", location: "San Jose, CA", salary: 110000, years: null, skills: [] };
 const state = { all: [], labels: {}, ...structuredClone(DEFAULTS), result: null };
 
-/* ================= API: Python bridge in the desktop app, HTTP in the browser ================= */
+/* ================= API: Python bridge (src/desktop/app.py -> src/app/api.py) ================= */
 const bridgeReady = new Promise((ok) => {
-  if (!DESKTOP) return ok(false);
-  if (window.pywebview?.api?.call) return ok(true);
-  window.addEventListener("pywebviewready", () => ok(true), { once: true });
+  if (window.pywebview?.api?.call) return ok();
+  window.addEventListener("pywebviewready", () => ok(), { once: true });
 });
 async function api(path, body) {
-  if (await bridgeReady) {
-    const out = await window.pywebview.api.call(path, body ?? null);
-    return { ok: out.status === 200, status: out.status, data: out.data };
-  }
-  const res = await fetch(path, body === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return { ok: res.ok, status: res.status, data: await res.json() };
+  await bridgeReady;
+  const out = await window.pywebview.api.call(path, body ?? null);
+  return { ok: out.status === 200, status: out.status, data: out.data };
 }
 
 /* ================= island: size, expand, collapse ================= */
@@ -440,19 +418,17 @@ function expand() {
   setTimeout(() => $("#salary").focus({ preventScroll: true }), 80);
 }
 function collapse() {
+  closePicker(false);
   island.classList.remove("expanded"); document.body.classList.remove("open");
   pill.setAttribute("aria-expanded", "false"); pill.tabIndex = 0; panel.inert = true; fit();
 }
 pill.addEventListener("click", expand);
 $("#collapse").addEventListener("click", () => { collapse(); pill.focus(); });
-$("#hero-cta").addEventListener("click", expand);
 document.addEventListener("keydown", (e) => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
-  if (e.key === "Escape" && island.classList.contains("expanded")) { collapse(); pill.focus(); }
+  if (e.key === "Escape" && !$("#picker").hidden) { closePicker(); }
+  else if (e.key === "Escape" && island.classList.contains("expanded")) { collapse(); pill.focus(); }
   else if (e.key === "/" && !typing && !island.classList.contains("expanded")) { e.preventDefault(); expand(); }
-});
-document.addEventListener("pointerdown", (e) => {
-  if (!DESKTOP && island.classList.contains("expanded") && !island.contains(e.target) && !e.target.closest("#hero-cta")) collapse();
 });
 window.saToggle = () => (island.classList.contains("expanded") ? collapse() : expand());
 let picking = false;
@@ -492,11 +468,54 @@ function renderTiles() {
   const tiles = shown.map((k) => `<button type="button" class="tile${before && !before.includes(k) ? " new" : ""}" data-skill="${k}" data-label="${esc(state.labels[k])} · click to remove"
       aria-label="Remove ${esc(state.labels[k])}" style="background:${tileColor(k)}">${esc(abbr(state.labels[k]))}</button>`);
   if (extra > 0) tiles.push(`<span class="tile more" data-label="${extra} more">+${extra}</span>`);
-  const left = state.all.filter((s) => !state.skills.includes(s.key));
-  if (left.length) tiles.push(`<span class="tile add" data-label="Add a skill">+<select id="add-skill" aria-label="Add a skill">
-      <option value="">Add a skill</option>${left.map((s) => `<option value="${s.key}">${esc(s.label)}</option>`).join("")}</select></span>`);
+  if (state.all.length) tiles.push(`<button type="button" class="tile add" id="add-skill" data-label="Add skills" aria-label="Add skills"
+      aria-controls="picker" aria-expanded="${!$("#picker").hidden}">+</button>`);
   $("#tiles").innerHTML = tiles.join("");
+  syncPicker();
 }
+
+/* ================= skill picker ================= */
+const CHECK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>`;
+function renderPicker() {
+  const q = $("#picker-search").value.trim().toLowerCase();
+  const list = state.all.filter((s) => !q || s.label.toLowerCase().includes(q) || s.key.includes(q));
+  $("#picker-chips").innerHTML = list.length
+    ? list.map((s) => `<button type="button" class="chip" data-skill="${s.key}" aria-pressed="${state.skills.includes(s.key)}"
+        style="--c:${tileColor(s.key)}"><i></i>${esc(s.label)}${CHECK}</button>`).join("")
+    : `<span class="picker-empty">No skills match "${esc(q)}"</span>`;
+  syncPicker();
+}
+function syncPicker() {  // selection changed elsewhere (tile removed, resume, reset): update chips in place
+  document.querySelectorAll("#picker-chips .chip").forEach((c) => c.setAttribute("aria-pressed", state.skills.includes(c.dataset.skill)));
+  const n = state.skills.length;
+  $("#picker-count").textContent = n ? `${n} selected` : "None selected";
+}
+function openPicker() {
+  $("#picker").hidden = false; $("#picker-search").value = ""; renderPicker();
+  $("#add-skill")?.setAttribute("aria-expanded", "true");
+  $("#picker-search").focus({ preventScroll: true });
+}
+function closePicker(refocus = true) {
+  if ($("#picker").hidden) return;
+  $("#picker").hidden = true;
+  $("#add-skill")?.setAttribute("aria-expanded", "false");
+  if (refocus) $("#add-skill")?.focus();
+}
+function toggleSkill(key) {
+  state.skills = state.skills.includes(key) ? state.skills.filter((k) => k !== key) : [...state.skills, key];
+  renderTiles(); estimateSoon(0);
+}
+$("#picker-chips").addEventListener("click", (e) => {
+  const c = e.target.closest(".chip"); if (c) toggleSkill(c.dataset.skill);
+});
+$("#picker-search").addEventListener("input", renderPicker);
+$("#picker-search").addEventListener("keydown", (e) => {  // Enter picks the first match
+  if (e.key !== "Enter") return;
+  const first = $("#picker-chips .chip"); if (!first) return;
+  e.preventDefault(); toggleSkill(first.dataset.skill);
+  $("#picker-search").value = ""; renderPicker();
+});
+$("#picker-done").addEventListener("click", () => closePicker());
 
 /* ================= motion helpers ================= */
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -633,14 +652,11 @@ $("#days").addEventListener("click", (e) => {
 });
 
 $("#tiles").addEventListener("click", (e) => {
+  if (e.target.closest("#add-skill")) return $("#picker").hidden ? openPicker() : closePicker();
   const t = e.target.closest(".tile[data-skill]"); if (!t) return;
   state.skills = state.skills.filter((k) => k !== t.dataset.skill);
   renderTiles(); estimateSoon(0);
   ($("#tiles .tile[data-skill]") || $("#add-skill"))?.focus();
-});
-$("#tiles").addEventListener("change", (e) => {
-  if (e.target.id !== "add-skill" || !e.target.value) return;
-  state.skills.push(e.target.value); renderTiles(); estimateSoon(0); $("#add-skill")?.focus();
 });
 
 $("#todo").addEventListener("click", (e) => {
@@ -706,7 +722,7 @@ if (DESKTOP && !document.documentElement.classList.contains("start-open")) colla
 fit();
 api("/api/skills").then(({ data }) => {
   state.all = data; data.forEach((s) => (state.labels[s.key] = s.label)); renderTiles(); estimate();
-}).catch(() => setStatus("Can't reach the app server. Is python -m src.app.server running?", "warn"));
+}).catch(() => setStatus("Couldn't load the skill list. Restart the app.", "warn"));
 </script>
 </body>
 </html>
