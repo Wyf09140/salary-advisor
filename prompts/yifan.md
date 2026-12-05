@@ -153,3 +153,10 @@ Prompt:
 简化但准确，像人写的
 ```
 Outcome: Shortened the reply to the teammate into a plain, conversational message.
+
+### 2026-12-05 · Claude Code (Opus 5.5) · Purpose: coding
+Prompt:
+```
+我要改这个test_pipeline fails on main with BadZipFile on a teammate's machine. Reproduce it on a fresh clone: git clone the repo into /tmp/sa-check, create a fresh venv there, pip install -r requirements.txt, run python -m pytest -q and show me the full traceback. Fix the root cause so the tests never depend on files in data/raw or on env vars from earlier tests (each test must use its own tmp dir). Also make download.py verify that every downloaded .zip/.xlsx is a valid zip file and fail with a clear message if the server returned an HTML page instead. Run the full suite on the fresh clone again, then commit and push. Log this message in prompts/yifan.md.你建议我怎么确保git是正常的，合作事顺利的
+```
+Outcome: Could not reproduce on a fresh clone (63 passed, 1 skipped), also with HTML pages planted as data/raw/*.zip/.xlsx, hostile SA_* env vars and every file order, so no traceback. Root cause found anyway: src.config binds RAW/PROCESSED/MODELS at import, and pytest imports src at collection, so every test except test_pipeline ran against the machine's real data/raw, data/processed and models/; test_pipeline set os.environ and purged sys.modules by hand with no cleanup on failure. Added tests/conftest.py (session sandbox env before collection; autouse `sa_paths` fixture gives each test its own raw/processed/models dirs, patches module paths, clears lru_caches, undone by monkeypatch), SA_MODELS override in config, test_pipeline rewritten on the fixture, test_isolation guard. download.py now checks every .zip/.xlsx is a real zip (HTML page -> clear DownloadError), writes via .part, and re-downloads an invalid existing file. New tests/test_download.py. Suite: 70 passed, 1 skipped. Branch data/test-isolation.
