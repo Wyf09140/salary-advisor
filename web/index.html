@@ -145,9 +145,37 @@ button { cursor: pointer; }
 }
 .tile:hover::after, .tile:focus-visible::after { opacity: 1; transform: translateX(-50%); }
 .tile.more { background: rgba(255, 255, 255, .1); color: var(--muted); }
-.tile.add { background: transparent; border: 1px dashed rgba(255, 255, 255, .25); color: var(--muted); font-size: 1rem; overflow: hidden; }
-.tile.add select { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.tile.add:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tile.add { background: transparent; border: 1px dashed rgba(255, 255, 255, .25); color: var(--muted); font-size: 1rem; font-weight: 500; }
+.tile.add:hover { border-color: rgba(255, 255, 255, .5); color: var(--text); }
+.tile.add[aria-expanded="true"] { border: 1px solid var(--blue); background: var(--blue-soft); color: var(--text); transform: none; }
+
+/* skill picker: opens under the widgets, inside the panel, so the window grows to fit it */
+.picker { margin: 10px 4px 0; padding: 12px 14px 14px; border-radius: 18px; background: rgba(255, 255, 255, .035); border: 1px solid var(--line); animation: fadein .35s var(--spring); }
+.picker-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.picker-title { font-size: .78rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.picker-search-wrap { position: relative; flex: 0 1 300px; }
+.picker-search-wrap svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+.picker-search { width: 100%; height: 32px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); padding: 0 14px 0 34px; outline: none; font-size: .84rem; transition: border-color .15s, box-shadow .15s; }
+.picker-search::placeholder { color: var(--faint); }
+.picker-search::-webkit-search-cancel-button { display: none; }
+.picker-search:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.picker-count { font-size: .76rem; color: var(--faint); white-space: nowrap; }
+.picker-done { margin-left: auto; height: 30px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--text); color: var(--isl-solid); font-weight: 700; font-size: .78rem; transition: transform .15s var(--spring), opacity .15s; }
+.picker-done:hover { transform: scale(1.04); }
+.picker-done:focus-visible, .chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.picker-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  height: 30px; padding: 0 12px 0 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .05);
+  display: inline-flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 600; color: var(--muted);
+  transition: background .15s, border-color .15s, color .15s, transform .15s var(--spring);
+}
+.chip:hover { background: rgba(255, 255, 255, .1); color: var(--text); }
+.chip:active { transform: scale(.96); }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.chip svg { display: none; color: var(--blue); margin-right: -2px; }
+.chip[aria-pressed="true"] { background: var(--blue-soft); border-color: rgba(91, 140, 255, .5); color: var(--text); }
+.chip[aria-pressed="true"] svg { display: block; }
+.picker-empty { font-size: .8rem; color: var(--faint); padding: 6px 2px; }
 
 /* D. skills to add */
 .w-todo { flex: 1 1 auto; min-width: 210px; }
@@ -327,6 +355,19 @@ html.desktop .pill-sub { display: inline; }
       </button>
       <input type="file" id="file" accept=".pdf,.docx,.txt" hidden>
     </div>
+
+    <div class="picker" id="picker" hidden>
+      <div class="picker-head">
+        <span class="picker-title">Add your skills</span>
+        <div class="picker-search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="picker-search" id="picker-search" type="search" placeholder="Search skills" aria-label="Search skills" autocomplete="off" spellcheck="false">
+        </div>
+        <span class="picker-count" id="picker-count"></span>
+        <button class="picker-done" id="picker-done" type="button">Done</button>
+      </div>
+      <div class="picker-chips" id="picker-chips" role="group" aria-label="Skills"></div>
+    </div>
   </section>
 </div>
 
@@ -377,6 +418,7 @@ function expand() {
   setTimeout(() => $("#salary").focus({ preventScroll: true }), 80);
 }
 function collapse() {
+  closePicker(false);
   island.classList.remove("expanded"); document.body.classList.remove("open");
   pill.setAttribute("aria-expanded", "false"); pill.tabIndex = 0; panel.inert = true; fit();
 }
@@ -384,7 +426,8 @@ pill.addEventListener("click", expand);
 $("#collapse").addEventListener("click", () => { collapse(); pill.focus(); });
 document.addEventListener("keydown", (e) => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
-  if (e.key === "Escape" && island.classList.contains("expanded")) { collapse(); pill.focus(); }
+  if (e.key === "Escape" && !$("#picker").hidden) { closePicker(); }
+  else if (e.key === "Escape" && island.classList.contains("expanded")) { collapse(); pill.focus(); }
   else if (e.key === "/" && !typing && !island.classList.contains("expanded")) { e.preventDefault(); expand(); }
 });
 window.saToggle = () => (island.classList.contains("expanded") ? collapse() : expand());
@@ -425,11 +468,54 @@ function renderTiles() {
   const tiles = shown.map((k) => `<button type="button" class="tile${before && !before.includes(k) ? " new" : ""}" data-skill="${k}" data-label="${esc(state.labels[k])} · click to remove"
       aria-label="Remove ${esc(state.labels[k])}" style="background:${tileColor(k)}">${esc(abbr(state.labels[k]))}</button>`);
   if (extra > 0) tiles.push(`<span class="tile more" data-label="${extra} more">+${extra}</span>`);
-  const left = state.all.filter((s) => !state.skills.includes(s.key));
-  if (left.length) tiles.push(`<span class="tile add" data-label="Add a skill">+<select id="add-skill" aria-label="Add a skill">
-      <option value="">Add a skill</option>${left.map((s) => `<option value="${s.key}">${esc(s.label)}</option>`).join("")}</select></span>`);
+  if (state.all.length) tiles.push(`<button type="button" class="tile add" id="add-skill" data-label="Add skills" aria-label="Add skills"
+      aria-controls="picker" aria-expanded="${!$("#picker").hidden}">+</button>`);
   $("#tiles").innerHTML = tiles.join("");
+  syncPicker();
 }
+
+/* ================= skill picker ================= */
+const CHECK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>`;
+function renderPicker() {
+  const q = $("#picker-search").value.trim().toLowerCase();
+  const list = state.all.filter((s) => !q || s.label.toLowerCase().includes(q) || s.key.includes(q));
+  $("#picker-chips").innerHTML = list.length
+    ? list.map((s) => `<button type="button" class="chip" data-skill="${s.key}" aria-pressed="${state.skills.includes(s.key)}"
+        style="--c:${tileColor(s.key)}"><i></i>${esc(s.label)}${CHECK}</button>`).join("")
+    : `<span class="picker-empty">No skills match "${esc(q)}"</span>`;
+  syncPicker();
+}
+function syncPicker() {  // selection changed elsewhere (tile removed, resume, reset): update chips in place
+  document.querySelectorAll("#picker-chips .chip").forEach((c) => c.setAttribute("aria-pressed", state.skills.includes(c.dataset.skill)));
+  const n = state.skills.length;
+  $("#picker-count").textContent = n ? `${n} selected` : "None selected";
+}
+function openPicker() {
+  $("#picker").hidden = false; $("#picker-search").value = ""; renderPicker();
+  $("#add-skill")?.setAttribute("aria-expanded", "true");
+  $("#picker-search").focus({ preventScroll: true });
+}
+function closePicker(refocus = true) {
+  if ($("#picker").hidden) return;
+  $("#picker").hidden = true;
+  $("#add-skill")?.setAttribute("aria-expanded", "false");
+  if (refocus) $("#add-skill")?.focus();
+}
+function toggleSkill(key) {
+  state.skills = state.skills.includes(key) ? state.skills.filter((k) => k !== key) : [...state.skills, key];
+  renderTiles(); estimateSoon(0);
+}
+$("#picker-chips").addEventListener("click", (e) => {
+  const c = e.target.closest(".chip"); if (c) toggleSkill(c.dataset.skill);
+});
+$("#picker-search").addEventListener("input", renderPicker);
+$("#picker-search").addEventListener("keydown", (e) => {  // Enter picks the first match
+  if (e.key !== "Enter") return;
+  const first = $("#picker-chips .chip"); if (!first) return;
+  e.preventDefault(); toggleSkill(first.dataset.skill);
+  $("#picker-search").value = ""; renderPicker();
+});
+$("#picker-done").addEventListener("click", () => closePicker());
 
 /* ================= motion helpers ================= */
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -566,14 +652,11 @@ $("#days").addEventListener("click", (e) => {
 });
 
 $("#tiles").addEventListener("click", (e) => {
+  if (e.target.closest("#add-skill")) return $("#picker").hidden ? openPicker() : closePicker();
   const t = e.target.closest(".tile[data-skill]"); if (!t) return;
   state.skills = state.skills.filter((k) => k !== t.dataset.skill);
   renderTiles(); estimateSoon(0);
   ($("#tiles .tile[data-skill]") || $("#add-skill"))?.focus();
-});
-$("#tiles").addEventListener("change", (e) => {
-  if (e.target.id !== "add-skill" || !e.target.value) return;
-  state.skills.push(e.target.value); renderTiles(); estimateSoon(0); $("#add-skill")?.focus();
 });
 
 $("#todo").addEventListener("click", (e) => {
