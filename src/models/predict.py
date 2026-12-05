@@ -12,6 +12,8 @@ Prediction-time pipeline (same code as the training data pipeline):
                       unknown metro -> state -> national OEWS fallback, exactly as the baseline
   OEWS P10/P50/P90 for (metro, SOC) -> linear features -> QuantReg tau 0.1/0.5/0.9 -> sorted USD
 skills and years_exp are not Stage 1 inputs (LCA rows have neither); skills drive recommend().
+years_exp, when given, scales P10/P50/P90 by a factor learned from postings (src/models/experience.py,
+about +5% per year required, factor 1 at ~1.4 years); bls_median is never adjusted.
 
 recommend() ranks missing skills by their postings-based P50 association (Stage 2, skills.py).
 """
@@ -95,7 +97,9 @@ def predict(title: str, location: str, skills: list[str], years_exp: float | Non
     art = _artifact()
     if art is not None:
         try:
-            return _model_predict(str(title or ""), str(location or ""), art)
+            from src.models.experience import adjust_prediction
+            out = _model_predict(str(title or ""), str(location or ""), art)
+            return adjust_prediction(out, art.get("experience"), years_exp)
         except Exception as e:  # never break the app; say why once
             if not _warned:
                 warnings.warn(f"predict(): model path failed ({e!r}); using stub numbers")

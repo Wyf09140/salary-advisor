@@ -1,6 +1,6 @@
 # Models workstream: status (owner: Pubudu)
 
-_Last updated: 2026-11-30 · branch `model/eval-harness` (PR not opened yet; several steps will go in one PR)_
+_Last updated: 2026-12-04 · branch `model/years-adjustment` (Steps 1-9 merged to main in PR #1)_
 
 ## Where we are
 
@@ -17,6 +17,36 @@ Order changed for the Nov 30 code freeze: real `predict()` first so the app runs
 | 5 | SBERT title embeddings + XGBoost quantile models | ✅ done (report only, not shipped in the app) |
 | 6 | Ablation: with vs without `wage_level` | ✅ done (CV inside train fold; test not used) |
 | 9 | Final results table + caveats for the report | ✅ done -> `src/models/RESULTS.md` |
+| 10 | Years-of-experience adjustment in `predict()` (the app's years selector now changes the range) | ✅ done (this branch) |
+
+## Step 10: years-of-experience adjustment (new, Dec 4)
+
+Problem found while testing the merged app: the years selector did nothing, because Stage 1 cannot use
+`years_exp` (never stated in LCA). Fix, without refitting Stage 1 (`src/models/experience.py`):
+median regression of the Stage 1 residual `log(wage) − log(P50)` on years required, over the 718
+postings that state years (431 companies). `predict()` multiplies P10/P50/P90 by `exp(a + b·years)`;
+`years_exp=None` leaves the prediction exactly as before; `bls_median` is never adjusted.
+
+| | Estimate [company-bootstrap 95% CI] |
+| --- | --- |
+| Pay per extra year required | **+5.5% [+3.9%, +6.6%]** (shipped refit: +5.6%) |
+| Years at which the factor is 1 | 1.4 [0.1, 2.3] (shipped refit: 1.6) |
+
+Out-of-fold (5-fold GroupKFold by company over postings with years; the adjustment never sees the
+scored company):
+
+| Rows | n (companies) | MAE log: Stage 1 → + years | ΔMAE [95% CI] | cov80 |
+| --- | --- | --- | --- | --- |
+| All postings with years | 718 (431) | 0.287 → **0.231** | **−0.057 [−0.075, −0.040]** | 0.51 → 0.61 |
+| Early-career postings with years ⚠ | 189 (131) | 0.248 → 0.229 | −0.020 [−0.044, +0.003] | 0.56 → 0.61 |
+
+Example (Software Engineer, Boston, MA, P50): no years $130.9k; 0 y $119.7k; 2 y $133.4k; 4 y $148.8k;
+6 y $165.9k. LCA numbers in the tables below are unchanged (LCA rows have no years).
+
+Caveats: years in a posting is the employer's requirement, not the candidate's experience; more years
+also means more senior roles, so +5.5%/year is an association including seniority; estimated only from
+2023-24 postings, not checkable on LCA. Early-career gain alone is not significant (CI touches 0).
+`python -m src.models.experience` reproduces this; `tests/test_experience.py` covers it.
 
 Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schema.py` are untouched.
 `predict()` and `recommend()` both return real model numbers when `models/quantile_models.pkl` exists
@@ -30,7 +60,8 @@ Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schem
   Without it only keyword rules are used; unmatched titles default to Software Developers.
 - First call takes about 1 s (builds the title index), then ~0.2 s per call.
 - Free-text location is fine: "San Jose, CA", "Mountain View, CA", "Seattle,WA" match a metro; "NY"
-  uses the state; "Bay Area" / "remote" use the national median. `years_exp=None` is fine.
+  uses the state; "Bay Area" / "remote" use the national median. `years_exp=None` is fine (no
+  adjustment); a number shifts the range by ~5.6% per year (Step 10). Retrain (`make train`) to get it.
 - Any failure falls back to the stub numbers with one warning, so the app never crashes.
 - Desktop .exe: add the four files above to `DATAS` in `src/desktop/build.py`. No torch/SBERT needed.
 - Checked: Otra's `src/app/server.py` `estimate()` returns real ranges with this branch, and the
@@ -74,6 +105,9 @@ Interfaces unchanged: `predict()` / `recommend()` signatures and `src/data/schem
 - `tests/test_xgb.py`: hand-computed log pinball; multi-quantile XGBoost roughly calibrated on synthetic data;
   embedding cache only encodes new titles.
 - `tests/test_ablation.py`: source-specific level dummies, years_exp flag, out-of-fold coverage and sorting.
+- `src/models/experience.py`: Step 10 years adjustment (fit, company bootstrap, grouped CV); stored in the
+  pkl as `experience`, applied in `predict()`. `tests/test_experience.py`: exact factor, unchanged when years
+  missing/invalid, capping, monotone, recovers a planted line, predict() end to end.
 - `tests/test_skills.py`: support rule; recovers a planted +0.20 skill effect and a zero effect.
 - `tests/test_predict.py`: recommend() ordering, exclusions and exact delta; predict() with a hand-made artifact (exact expected numbers), national fallback,
   crossing sort, missing-file stub, out-of-scope title -> default SOC.
@@ -149,7 +183,8 @@ QuantReg, out-of-fold over 5 company-grouped folds inside the train fold (test f
   floor vs a LinkedIn "entry" tag), and a model fitted on 128k LCA rows applies the LCA meaning.
 - **years_exp only matters for postings** and mostly through its "stated" flag, which is ~a source indicator
   (never stated in LCA). It widens postings intervals (0.58 -> 0.68 coverage) but would make a user's range
-  depend on whether their resume states years. Not shipped; noted as future work (source-aware calibration).
+  depend on whether their resume states years. Not added to Stage 1; instead Step 10 learns a separate
+  years adjustment from postings residuals, applied only when the user gives years.
 
 ## Step 7: skill-pay associations (Stage 2, postings only)
 
@@ -259,7 +294,8 @@ matcher. Re-scoring the same test rows with the title-derived SOC (same fitted m
   rows; serving-time MAE is 0.173 vs 0.155 with filed SOC. Titles like "SWE" or "Product Manager" fall
   back to Software Developers.
 - **`years_exp` is NaN for all LCA rows** (52% present in early-career postings), so it partly encodes the
-  data source. Step 6: helps postings slightly via that source signal; not used.
+  data source. Step 6: helps postings slightly via that source signal; not used in Stage 1.
+  Step 10 uses it as a postings-only adjustment on top of Stage 1.
 - **Postings employers include staffing agencies** (DICE, JOBOT, PIPER), so `employer` is sometimes the
   recruiter, not the hiring company.
 - **30,101 early-career rows (10.4%) have no county and therefore no metro**, all with `county_fips` null,
