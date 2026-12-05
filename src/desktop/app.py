@@ -65,9 +65,11 @@ class NotchWindow:
             area = Screen.PrimaryScreen.Bounds
             form.Size = Size(w, h)
             form.Location = Point(area.X + (area.Width - w) // 2, area.Y)
+            hwnd = form.Handle.ToInt64()
+            no_system_frame(hwnd)
             # Rounded rect the size of the window: all four corners round.
             rgn = ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, w + 1, h + 1, 2 * r, 2 * r)
-            ctypes.windll.user32.SetWindowRgn(ctypes.c_void_p(form.Handle.ToInt64()), rgn, True)
+            ctypes.windll.user32.SetWindowRgn(ctypes.c_void_p(hwnd), rgn, True)
 
         with self._lock:
             form.Invoke(Action(apply))
@@ -118,6 +120,19 @@ class NotchWindow:
         if tray is not None:  # otherwise a dead icon lingers in the tray until hovered
             tray.Visible = False
             tray.Dispose()
+
+
+def no_system_frame(hwnd: int) -> None:
+    """Turn off what Windows 11 draws around the window itself, which the window region doesn't clip.
+    In dark mode pywebview turns on the Mica backdrop, which fills the whole window rectangle in grey
+    (#202020) behind the rounded corners. Also drop the system border and system corner rounding.
+    Re-applied on every fit() because pywebview sets the backdrop again when the theme changes."""
+    dwm = ctypes.windll.dwmapi
+    for attr, value in ((38, 1),            # DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_NONE
+                        (33, 1),            # DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND
+                        (34, 0xFFFFFFFE)):  # DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE
+        v = ctypes.c_uint(value)
+        dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), attr, ctypes.byref(v), ctypes.sizeof(v))
 
 
 def hide_from_taskbar(hwnd: int) -> None:
