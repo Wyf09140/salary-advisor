@@ -134,9 +134,17 @@ def main() -> None:
     skills = fit_skill_uplift(post, post_bls)
     artifact["skills"] = {"table": skills.to_dict("records"), "min_support": MIN_SUPPORT,
                           "n_postings": int(len(post))}
+    # Years-of-experience adjustment, fitted on residuals of the SHIPPED model (src/models/experience.py)
+    from src.models.experience import bootstrap_adjustment, load_years_postings
+    shipped = {t: pd.Series(p) for t, p in artifact["params"].items()}
+    ypost, _, resid = load_years_postings(shipped)
+    artifact["experience"] = bootstrap_adjustment(ypost["years_exp"], resid, ypost["company"])
     path = save_artifact(artifact)
+    exp_ = artifact["experience"]
     print(f"\nStage 2: {len(skills)} skills pass the support rule; "
           f"{int(skills.ci_excludes_0.sum())} have a 95% CI excluding 0.")
+    print(f"Experience: {(np.exp(exp_['slope']) - 1) * 100:+.1f}% per year required, factor 1 at "
+          f"{exp_['ref_years']:.1f} years ({exp_['n']} postings with years stated).")
     print(f"Saved shipped model (QuantReg refitted on train+test folds, {artifact['fitted_rows']}; "
           f"skill table from {len(post):,} postings) -> {path}")
 

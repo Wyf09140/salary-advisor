@@ -51,6 +51,21 @@ split is the most conservative of the five.
 `wage_level` would make LCA look ~11% more accurate (pinball at P10 −30%) using an input users do not have
 and that encodes the H-1B prevailing-wage floor; it also hurts postings. Excluded.
 
+## Table 2b: years-of-experience adjustment (postings only, shipped in `predict()`)
+
+Stage 1 cannot use years (LCA never states it), so the app's years input is handled by a separate
+adjustment: median regression of the Stage 1 residual on years required, over the 718 postings that
+state years (431 companies). P10/P50/P90 are multiplied by `exp(a + b·years)`; with no years given,
+the prediction is unchanged.
+
+- **+5.5% median pay per extra year required [+3.9%, +6.6%]**; factor 1 at 1.4 years [0.1, 2.3].
+- Out-of-fold (5-fold GroupKFold by company):
+
+| Rows | n (companies) | MAE log: Stage 1 → + years | ΔMAE [95% CI] | Coverage |
+| --- | --- | --- | --- | --- |
+| All postings with years | 718 (431) | 0.287 → **0.231** | **−0.057 [−0.075, −0.040]** | 0.51 → 0.61 |
+| Early-career postings with years ⚠ | 189 (131) | 0.248 → 0.229 | −0.020 [−0.044, +0.003] | 0.56 → 0.61 |
+
 ## Table 3: Stage 2, skill-pay associations (postings only)
 
 1,338 postings with salary (all seniority levels), 697 companies. Median regression of log wage on skills
@@ -78,10 +93,15 @@ Adding skills does not measurably improve P50 prediction on test-fold postings (
    P90 vs 10% nominal) and, for LCA, artificially full at the bottom (wage floor).
 3. Machine learning and Spark mentions are associated with higher posted pay; SQL with lower. Associations,
    not causal effects.
+4. Among postings that state years required, each extra year is associated with ~5.5% higher median pay,
+   and adjusting the Stage 1 range for it cuts out-of-fold error on those postings by ~20% (0.287 -> 0.231).
 
 ## Claims we cannot support (say so explicitly)
 
-- **Any accuracy claim on postings.** 75 test rows from 49 companies; every CI includes 0.
+- **Any Stage 1 accuracy claim on postings.** 75 test rows from 49 companies; every CI includes 0.
+- **That one more year of a candidate's experience adds 5.5%.** Postings state the years the employer
+  requires, and roles requiring more years are also more senior. The years adjustment is untested on LCA,
+  and on early-career postings alone its gain is not significant.
 - **That the improvement transfers to new companies in a new year** for QuantReg (CI touches 0). XGBoost's
   is significant there but its intervals are too narrow (68% coverage).
 - **That learning a skill raises pay.** Skill mentions cluster with employers, industries and seniority.
