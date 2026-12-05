@@ -6,7 +6,7 @@ Shows the island UI from web/index.html docked to the top centre of the primary 
 How the notch shape works: WebView2 can't be made see-through reliably (it renders on its own
 composition layer, which ignores WinForms transparency keys). So instead of a big transparent window,
 the window *is* the island: the page reports the island's size, and Python resizes the window to
-exactly that, re-centres it at the top edge and clips its bottom corners round with a window region.
+exactly that, re-centres it at the top edge and clips its corners round with a window region.
 Everything outside the island is plain desktop, so clicks there go to other apps.
 """
 import ctypes
@@ -65,8 +65,8 @@ class NotchWindow:
             area = Screen.PrimaryScreen.Bounds
             form.Size = Size(w, h)
             form.Location = Point(area.X + (area.Width - w) // 2, area.Y)
-            # Rounded rect whose top corners sit above the window, so only the bottom corners are round.
-            rgn = ctypes.windll.gdi32.CreateRoundRectRgn(0, -r, w + 1, h + 1, 2 * r, 2 * r)
+            # Rounded rect the size of the window: all four corners round.
+            rgn = ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, w + 1, h + 1, 2 * r, 2 * r)
             ctypes.windll.user32.SetWindowRgn(ctypes.c_void_p(form.Handle.ToInt64()), rgn, True)
 
         with self._lock:
