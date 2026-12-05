@@ -2,7 +2,7 @@
 
 Run:  python -m src.app.server        then open http://localhost:8600
 Stdlib only (no new dependencies). Wraps the same predict()/recommend() and resume parser as the
-Streamlit app, so both front ends always show the same numbers.
+desktop notch app, so both always show the same numbers.
 
 Endpoints
   GET  /api/skills          -> [{"key", "label"}]

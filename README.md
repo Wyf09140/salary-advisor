@@ -39,7 +39,6 @@ make data       # download + clean + build train.parquet
 make baseline   # BLS-median baseline metrics
 make train      # quantile models
 make evaluate   # MAE (log wage), pinball loss, 80% interval coverage
-make app        # launch Streamlit app
 make web        # launch the dedicated web frontend at http://localhost:8600
 make desktop    # launch the desktop notch app (Windows; see below)
 make test       # interface + offline end-to-end pipeline tests
@@ -69,7 +68,7 @@ data/raw/            downloaded files (gitignored)
 data/processed/      cleaned outputs (gitignored; regenerate with `make data`)
 src/data/            download, clean, join, baseline           (Yifan)
 src/models/          features, training, evaluation, predict    (Pubudu)
-src/app/             resume parser, Streamlit UI                (Sophak)
+src/app/             resume parser, API for the notch UI        (Sophak)
 notebooks/           EDA and experiments
 prompts/             AI prompt logs, one file per member (required for report)
 report/              report source, figures, final PDF
