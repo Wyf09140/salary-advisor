@@ -1,8 +1,6 @@
-"""JSON API and static host for the dedicated web frontend in web/. Owner: Sophak.
+"""API behind the desktop notch app (called through its JS bridge, src/desktop/app.py). Owner: Sophak.
 
-Run:  python -m src.app.server        then open http://localhost:8600
-Stdlib only (no new dependencies). Wraps the same predict()/recommend() and resume parser as the
-desktop notch app, so both always show the same numbers.
+Wraps predict()/recommend() and the resume parser. Stdlib only.
 
 Endpoints
   GET  /api/skills          -> [{"key", "label"}]
@@ -13,22 +11,12 @@ Endpoints
 """
 import base64
 import binascii
-import json
-import os
 import sys
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
-sys.path.append(str(Path(__file__).resolve().parents[2]))
-
-from src.config import ROOT, SKILLS
+from src.config import SKILLS
 from src.models.predict import predict, recommend
 from src.app.resume_parser import extract_text, extract_skills, extract_years
 from src.app.components import skill_label
-
-WEB = ROOT / "web"
-MAX_BODY = 15 * 1024 * 1024  # base64 of a ~10 MB resume
-
 
 class BadRequest(Exception):
     def __init__(self, status: int, payload: dict):
@@ -85,8 +73,7 @@ def skills() -> list[dict]:
 
 
 def dispatch(path: str, body: dict | None = None) -> tuple[int, object]:
-    """One entry point for every API call -> (status, payload). Used by the HTTP server below and by
-    the desktop app's JS bridge (src/desktop/app.py), so both front ends get identical answers."""
+    """One entry point for every API call -> (status, payload), used by the desktop app's JS bridge."""
     if path == "/api/skills":
         return 200, skills()
     route = ROUTES.get(path)
@@ -102,48 +89,3 @@ def dispatch(path: str, body: dict | None = None) -> tuple[int, object]:
         print(f"[salary-advisor] {path} failed: {e!r}", file=sys.stderr)
         return 500, {"error": "We couldn't estimate this role"}
 
-
-class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=str(WEB), **kwargs)
-
-    def _send_json(self, status: int, payload) -> None:
-        body = json.dumps(payload).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        if self.path == "/api/skills":
-            return self._send_json(*dispatch(self.path))
-        return super().do_GET()
-
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
-            return self._send_json(413, {"error": "File is too large (max 10 MB)"})
-        try:
-            body = json.loads(self.rfile.read(length) or b"{}")
-        except json.JSONDecodeError:
-            return self._send_json(400, {"error": "Invalid JSON"})
-        self._send_json(*dispatch(self.path, body))
-
-    def log_message(self, fmt, *args):  # quieter console: only errors
-        if args and str(args[1] if len(args) > 1 else "").startswith(("4", "5")):
-            super().log_message(fmt, *args)
-
-
-def main() -> None:
-    port = int(os.environ.get("PORT", 8600))
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"Salary Advisor web app: http://localhost:{port}  (Ctrl+C to stop)")
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-
-
-if __name__ == "__main__":
-    main()

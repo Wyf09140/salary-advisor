@@ -2,7 +2,7 @@ import base64
 
 import pytest
 
-from src.app.server import BadRequest, dispatch, estimate, parse_resume
+from src.app.api import BadRequest, dispatch, estimate, parse_resume
 
 
 def test_dispatch_routes_and_errors():
