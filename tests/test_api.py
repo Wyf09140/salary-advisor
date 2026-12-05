@@ -38,3 +38,27 @@ def test_parse_resume_txt():
 def test_parse_resume_bad_base64():
     with pytest.raises(BadRequest):
         parse_resume({"name": "cv.txt", "data": "not base64!"})
+
+
+def test_estimate_uses_trained_model_when_present(tmp_path, monkeypatch):
+    """The notch's API path (dispatch -> predict) returns the model's numbers, not the stub."""
+    import pickle
+    import src.models.predict as P
+    from tests.test_predict import _artifact
+    path = _artifact(tmp_path)
+    art = pickle.loads(path.read_bytes())
+    art["experience"] = {"intercept": -0.08, "slope": 0.055}  # shape of the shipped years adjustment
+    path.write_bytes(pickle.dumps(art))
+    monkeypatch.setattr(P, "MODEL_PATH", path)
+    monkeypatch.setattr(P, "title_to_soc", lambda t: "15-1252")
+    monkeypatch.setattr(P, "location_to_area", lambda loc: ("41940", "CA"))
+    P._artifact.cache_clear()
+    try:
+        status, out = dispatch("/api/estimate", {"title": "Software Engineer", "location": "San Jose, CA"})
+        assert status == 200
+        assert out["range"] != P._stub_predict()
+        assert out["range"]["bls_median"] == pytest.approx(200e3)
+        _, more = dispatch("/api/estimate", {"title": "Software Engineer", "location": "San Jose, CA", "years": 6})
+        assert more["range"]["p50"] > out["range"]["p50"]  # years selector moves the range
+    finally:
+        P._artifact.cache_clear()
