@@ -3,6 +3,7 @@
 Also writes data/processed/data_report.md with row counts at every filter step
 (reusable in the report's Dataset section).
 """
+import io
 import re
 import zipfile
 import numpy as np
@@ -57,7 +58,9 @@ def load_oews() -> pd.DataFrame:
         names = [n for n in z.namelist() if n.lower().endswith("_dl.xlsx")]
         if not names:
             raise FileNotFoundError(f"no *_dl.xlsx data file in {z.namelist()}")
-        df = pd.concat([pd.read_excel(z.open(n), dtype=str) for n in names], ignore_index=True)
+        # Read each member into memory first: openpyxl seeks inside the xlsx (itself a zip), and a
+        # ZipExtFile stream raised BadZipFile "Truncated file header" on Python 3.12.0
+        df = pd.concat([pd.read_excel(io.BytesIO(z.read(n)), dtype=str) for n in names], ignore_index=True)
     df.columns = df.columns.str.upper()
     df = df[df["OCC_CODE"].isin(SOC_CODES)].copy()
     # Flag only literal '#' markers: May 2025 publishes real P90 values above the cap without '#'
