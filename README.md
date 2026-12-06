@@ -39,8 +39,6 @@ make data       # download + clean + build train.parquet
 make baseline   # BLS-median baseline metrics
 make train      # quantile models
 make evaluate   # MAE (log wage), pinball loss, 80% interval coverage
-make app        # launch Streamlit app
-make web        # launch the dedicated web frontend at http://localhost:8600
 make desktop    # launch the desktop notch app (Windows; see below)
 make test       # interface + offline end-to-end pipeline tests
 ```
@@ -57,7 +55,7 @@ python -m src.desktop.build               # build dist/SalaryAdvisor/SalaryAdvis
 
 - Click the pill or press **Ctrl+Alt+S** (from any app) to open it; **Esc**, the **–** button or clicking into another app collapses it.
 - Tray icon: double-click to open, right-click for **Quit**. It has no taskbar button.
-- Uses the same `predict()` / `recommend()` as the other front ends (via `src/app/server.py: dispatch`).
+- Uses the same `predict()` / `recommend()` as the other front ends (via `src/app/api.py: dispatch`).
 - When real models land, add their files to `DATAS` in `src/desktop/build.py`. If they need PyTorch
   (SBERT), the bundle grows to well over 1 GB; consider shipping model files next to the .exe.
 
@@ -69,7 +67,7 @@ data/raw/            downloaded files (gitignored)
 data/processed/      cleaned outputs (gitignored; regenerate with `make data`)
 src/data/            download, clean, join, baseline           (Yifan)
 src/models/          features, training, evaluation, predict    (Pubudu)
-src/app/             resume parser, Streamlit UI                (Sophak)
+src/app/             resume parser, API for the notch UI        (Sophak)
 notebooks/           EDA and experiments
 prompts/             AI prompt logs, one file per member (required for report)
 report/              report source, figures, final PDF

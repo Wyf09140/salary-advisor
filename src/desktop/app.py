@@ -6,7 +6,7 @@ Shows the island UI from web/index.html docked to the top centre of the primary 
 How the notch shape works: WebView2 can't be made see-through reliably (it renders on its own
 composition layer, which ignores WinForms transparency keys). So instead of a big transparent window,
 the window *is* the island: the page reports the island's size, and Python resizes the window to
-exactly that, re-centres it at the top edge and clips its bottom corners round with a window region.
+exactly that, re-centres it at the top edge and clips its corners round with a window region.
 Everything outside the island is plain desktop, so clicks there go to other apps.
 """
 import ctypes
@@ -20,7 +20,7 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 import webview
 
 from src.config import ROOT
-from src.app.server import dispatch
+from src.app.api import dispatch
 
 PAGE = ROOT / "web" / "index.html"
 START_W, START_H = 560, 430  # expanded Profile panel; corrected by the page's first fit() call
@@ -65,9 +65,11 @@ class NotchWindow:
             area = Screen.PrimaryScreen.Bounds
             form.Size = Size(w, h)
             form.Location = Point(area.X + (area.Width - w) // 2, area.Y)
-            # Rounded rect whose top corners sit above the window, so only the bottom corners are round.
-            rgn = ctypes.windll.gdi32.CreateRoundRectRgn(0, -r, w + 1, h + 1, 2 * r, 2 * r)
-            ctypes.windll.user32.SetWindowRgn(ctypes.c_void_p(form.Handle.ToInt64()), rgn, True)
+            hwnd = form.Handle.ToInt64()
+            no_system_frame(hwnd)
+            # Rounded rect the size of the window: all four corners round.
+            rgn = ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, w + 1, h + 1, 2 * r, 2 * r)
+            ctypes.windll.user32.SetWindowRgn(ctypes.c_void_p(hwnd), rgn, True)
 
         with self._lock:
             form.Invoke(Action(apply))
@@ -120,6 +122,19 @@ class NotchWindow:
             tray.Dispose()
 
 
+def no_system_frame(hwnd: int) -> None:
+    """Turn off what Windows 11 draws around the window itself, which the window region doesn't clip.
+    In dark mode pywebview turns on the Mica backdrop, which fills the whole window rectangle in grey
+    (#202020) behind the rounded corners. Also drop the system border and system corner rounding.
+    Re-applied on every fit() because pywebview sets the backdrop again when the theme changes."""
+    dwm = ctypes.windll.dwmapi
+    for attr, value in ((38, 1),            # DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_NONE
+                        (33, 1),            # DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND
+                        (34, 0xFFFFFFFE)):  # DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE
+        v = ctypes.c_uint(value)
+        dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), attr, ctypes.byref(v), ctypes.sizeof(v))
+
+
 def hide_from_taskbar(hwnd: int) -> None:
     """Give the window the tool-window style so it has no taskbar button (the tray icon replaces it).
     Done with SetWindowLong rather than WinForms ShowInTaskbar, which recreates the window handle and
@@ -156,7 +171,7 @@ class Api:
         notch.fit(float(width), float(height), float(radius), float(dpr))
 
     def call(self, path, body=None):
-        """Same API as the web server (/api/skills, /api/estimate, /api/parse-resume), minus HTTP."""
+        """Calls src.app.api.dispatch (/api/skills, /api/estimate, /api/parse-resume)."""
         status, data = dispatch(str(path), body)
         return {"status": status, "data": data}
 
